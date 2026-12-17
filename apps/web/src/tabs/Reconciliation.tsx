@@ -5,6 +5,7 @@ import { BreakTable } from "../breaks";
 import {
   Addr,
   Button,
+  CsvPreview,
   Empty,
   ErrorNote,
   Field,
@@ -42,6 +43,8 @@ function Imports({
   const register = useRef<HTMLInputElement>(null);
   const journal = useRef<HTMLInputElement>(null);
   const [asOf, setAsOf] = useState(nowLocal);
+  const [regPreviewCsv, setRegPreviewCsv] = useState<string>();
+  const [jrPreviewCsv, setJrPreviewCsv] = useState<string>();
   const reg = useAction();
   const jr = useAction();
   const [journalNote, setJournalNote] = useState<string>();
@@ -65,8 +68,19 @@ function Imports({
           label="Register export"
           hint="CSV with holder_id and units. Optional: holder_name, account (the holder's Stellar address) and status (active or frozen)."
         >
-          <input ref={register} type="file" accept=".csv,text/csv" className={`${inputClass} py-1`} />
+          <input
+            ref={register}
+            type="file"
+            accept=".csv,text/csv"
+            className={`${inputClass} py-1`}
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              setRegPreviewCsv(undefined);
+              if (f) void f.text().then(setRegPreviewCsv).catch(() => setRegPreviewCsv(undefined));
+            }}
+          />
         </Field>
+        {regPreviewCsv && <CsvPreview kind="register" csv={regPreviewCsv} decimals={asset.decimals} />}
         <TemplateLink kind="register" />
         <Field label="Register as of" hint={`Chain holdings are taken at this instant. ${LOCAL_TIME_HINT}`}>
           <input type="datetime-local" value={asOf} onChange={(e) => setAsOf(e.target.value)} className={inputClass} required />
@@ -98,8 +112,19 @@ function Imports({
           label="Transaction journal (optional)"
           hint="CSV with ref, date, type (issue, transfer, redeem or clawback) and units. Optional: from_account, to_account, tx_hash. Enables movement matching."
         >
-          <input ref={journal} type="file" accept=".csv,text/csv" className={`${inputClass} py-1`} />
+          <input
+            ref={journal}
+            type="file"
+            accept=".csv,text/csv"
+            className={`${inputClass} py-1`}
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              setJrPreviewCsv(undefined);
+              if (f) void f.text().then(setJrPreviewCsv).catch(() => setJrPreviewCsv(undefined));
+            }}
+          />
         </Field>
+        {jrPreviewCsv && <CsvPreview kind="journal" csv={jrPreviewCsv} decimals={asset.decimals} />}
         <TemplateLink kind="journal" />
         {jr.error && <ErrorNote message={jr.error} />}
         {journalNote && (

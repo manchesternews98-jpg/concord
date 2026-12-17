@@ -1,3 +1,4 @@
+import { formatUnits, parseInstructionsCsv, parseJournalCsv, parseRegisterCsv } from "@concord/core";
 import { ArrowSquareOut, Check, Copy, DownloadSimple, WarningCircle } from "@phosphor-icons/react";
 import {
   Component,
@@ -429,4 +430,108 @@ export function TableWrap({ children }: { children: ReactNode }) {
 export async function readFile(file: File | undefined | null): Promise<string> {
   if (!file) throw new Error("Choose a CSV file first");
   return file.text();
+}
+
+export function CsvPreview({
+  kind,
+  csv,
+  decimals,
+}: {
+  kind: "register" | "journal" | "instructions";
+  csv: string;
+  decimals: number;
+}) {
+  let headers: string[] = [];
+  let rows: string[][] = [];
+  let totalRows = 0;
+  let totalUnits: string | undefined;
+  let issues: Issue[] = [];
+  let parseError: string | undefined;
+
+  try {
+    if (kind === "register") {
+      const parsed = parseRegisterCsv(csv, decimals);
+      headers = ["Holder ID", "Name", "Account", "Units", "Status"];
+      totalRows = parsed.positions.length;
+      const sum = parsed.positions.reduce((acc, r) => acc + r.units, 0n);
+      totalUnits = formatUnits(sum, decimals);
+      rows = parsed.positions.slice(0, 20).map((r) => [
+        r.holderId,
+        r.holderName ?? "",
+        r.account ?? "",
+        formatUnits(r.units, decimals),
+        r.status ?? "",
+      ]);
+      issues = parsed.issues;
+    } else if (kind === "journal") {
+      const parsed = parseJournalCsv(csv, decimals);
+      headers = ["Ref", "Date", "Type", "Units", "From", "To"];
+      totalRows = parsed.entries.length;
+      const sum = parsed.entries.reduce((acc, e) => acc + e.units, 0n);
+      totalUnits = formatUnits(sum, decimals);
+      rows = parsed.entries.slice(0, 20).map((e) => [
+        e.ref,
+        e.date,
+        e.type,
+        formatUnits(e.units, decimals),
+        e.from ?? "",
+        e.to ?? "",
+      ]);
+      issues = parsed.issues;
+    } else {
+      const parsed = parseInstructionsCsv(csv, decimals);
+      headers = ["Ref", "Type", "Account", "Issued at", "Units"];
+      totalRows = parsed.instructions.length;
+      rows = parsed.instructions.slice(0, 20).map((i) => [
+        i.ref,
+        i.type,
+        i.account,
+        i.issuedAt,
+        i.units !== undefined ? formatUnits(i.units, decimals) : "",
+      ]);
+      issues = parsed.issues;
+    }
+  } catch (err) {
+    parseError = err instanceof Error ? err.message : String(err);
+  }
+
+  if (parseError) return <ErrorNote message={`Preview failed: ${parseError}`} />;
+
+  return (
+    <div className="flex flex-col gap-2 rounded border border-line bg-sunken p-3 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="font-medium">
+          Preview: {totalRows} parsed {totalRows === 1 ? "row" : "rows"}
+          {totalUnits !== undefined ? ` · Total ${totalUnits} units` : ""}
+          {issues.length > 0 ? ` · ${issues.length} rejected` : ""}
+        </span>
+        {totalRows > 20 && <span className="text-muted">Showing first 20 rows</span>}
+      </div>
+      {issues.length > 0 && <IssueList issues={issues} what={kind} />}
+      {rows.length > 0 && (
+        <TableWrap>
+          <table className="tbl">
+            <thead>
+              <tr>
+                {headers.map((h) => (
+                  <th key={h}>{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r, idx) => (
+                <tr key={idx}>
+                  {r.map((cell, ci) => (
+                    <td key={ci} className="num max-w-[180px] truncate">
+                      {cell || <span className="text-muted">—</span>}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableWrap>
+      )}
+    </div>
+  );
 }
