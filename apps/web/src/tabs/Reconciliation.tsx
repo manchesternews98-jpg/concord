@@ -33,15 +33,19 @@ function nowLocal(): string {
 function Imports({
   asset,
   hasRuns,
+  latestRegisterId,
   onDone,
 }: {
   asset: AssetSummary;
   hasRuns: boolean;
+  latestRegisterId?: number | undefined;
   onDone: (runId?: number) => void;
 }) {
   const register = useRef<HTMLInputElement>(null);
   const journal = useRef<HTMLInputElement>(null);
   const [asOf, setAsOf] = useState(nowLocal);
+  const [rerunAfterJournal, setRerunAfterJournal] = useState(hasRuns && latestRegisterId !== undefined);
+  const [rerunError, setRerunError] = useState<string>();
   const reg = useAction();
   const jr = useAction();
   const [journalNote, setJournalNote] = useState<string>();
@@ -82,10 +86,26 @@ function Imports({
         className="flex flex-col gap-3"
         onSubmit={(e) => {
           e.preventDefault();
+          setRerunError(undefined);
           void jr.run(async () => {
             const csv = await readFile(journal.current?.files?.[0]);
             const out = await api<{ entries: number; issues: Issue[] }>(`/assets/${asset.id}/journal`, { body: { csv } });
             setJournalIssues(out.issues);
+            if (rerunAfterJournal && latestRegisterId !== undefined) {
+              setJournalNote(`${out.entries} ${out.entries === 1 ? "entry" : "entries"} loaded.`);
+              try {
+                const newRun = await api<Run>(`/assets/${asset.id}/reconciliations`, {
+                  method: "POST",
+                  body: { registerId: latestRegisterId },
+                });
+                onDone(newRun.id);
+              } catch (err) {
+                setRerunError(
+                  `Journal imported, but re-running reconciliation failed: ${err instanceof Error ? err.message : String(err)}`,
+                );
+              }
+              return;
+            }
             setJournalNote(
               `${out.entries} ${out.entries === 1 ? "entry" : "entries"} loaded. ${
                 hasRuns ? "Re-run the reconciliation to match them against the chain." : "They are matched when a register is reconciled."
@@ -101,16 +121,27 @@ function Imports({
           <input ref={journal} type="file" accept=".csv,text/csv" className={`${inputClass} py-1`} />
         </Field>
         <TemplateLink kind="journal" />
+        {hasRuns && latestRegisterId !== undefined && (
+          <label className="flex items-center gap-2 text-[13px]">
+            <input
+              type="checkbox"
+              checked={rerunAfterJournal}
+              onChange={(e) => setRerunAfterJournal(e.target.checked)}
+            />
+            Re-run reconciliation on the latest register after import
+          </label>
+        )}
         {jr.error && <ErrorNote message={jr.error} />}
         {journalNote && (
           <p role="status" className="text-[13px] text-muted">
             {journalNote}
           </p>
         )}
+        {rerunError && <ErrorNote message={rerunError} />}
         <IssueList issues={journalIssues} what="journal" />
         <div>
           <Button busy={jr.busy} type="submit">
-            Import journal
+            {rerunAfterJournal && latestRegisterId !== undefined ? "Import journal and re-run" : "Import journal"}
           </Button>
         </div>
       </form>
@@ -277,7 +308,7 @@ export function Reconciliation({ asset, onChange }: { asset: AssetSummary; onCha
         </div>
       </div>
       {rerun.error && <ErrorNote message={rerun.error} />}
-      {showImport && <Imports asset={asset} hasRuns onDone={refresh} />}
+      {showImport && <Imports asset={asset} hasRuns latestRegisterId={registers[0]?.id} onDone={refresh} />}
       <IssueList issues={issues} what="register" />
 
       {view.error && <ErrorNote message={`Showing what was last loaded. ${view.error}`} />}
